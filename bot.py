@@ -24,7 +24,7 @@ from telegram.ext import (
 
 logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-    level=[invalid URL],
+    level=logging.INFO,
 )
 logger = logging.getLogger("yt-bot")
 
@@ -231,13 +231,13 @@ async def handle_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await message.reply_text("⚠️ দয়া করে একটি সঠিক YouTube ভিডিও বা Shorts লিংক পাঠান।")
         return
 
-    url = [invalid URL](0)
+    url = match.group(0)
     if not url.startswith("http"):
         url = "https://" + url
 
     status_msg = await message.reply_text("🔍 ভিডিওর তথ্য খোঁজা হচ্ছে...")
     try:
-        info = await [invalid URL]_thread(fetch_video_info, url)
+        info = await asyncio.to_thread(fetch_video_info, url)
     except Exception as exc:
         await status_msg.edit_text(format_friendly_error(exc), parse_mode=ParseMode.HTML)
         return
@@ -281,9 +281,9 @@ async def handle_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
-    if not query or not [invalid URL]:
+    if not query or not query.data:
         return
-    if [invalid URL] == "help":
+    if query.data == "help":
         await help_cmd(update, context)
         return
 
@@ -315,11 +315,11 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         f"⏳ <b>{label}</b> ডাউনলোড ও প্রসেস হচ্ছে... অপেক্ষা করুন।",
         parse_mode=ParseMode.HTML,
     )
-    chat_id = [invalid URL]_id
+    chat_id = query.message.chat_id
 
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
-            file_path, info = await [invalid URL]_thread(download_media, url, mode, tmpdir)
+            file_path, info = await asyncio.to_thread(download_media, url, mode, tmpdir)
             size_mb = file_path.stat().st_size / (1024 * 1024)
             if size_mb > MAX_TG_FILE_SIZE_MB:
                 await progress_msg.edit_text(
@@ -344,7 +344,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                         write_timeout=120,
                     )
             else:
-                await [invalid URL].send_chat_action(chat_id=chat_id, action=ChatAction.UPLOAD_VIDEO)
+                await context.bot.send_chat_action(chat_id=chat_id, action=ChatAction.UPLOAD_VIDEO)
                 with open(file_path, "rb") as video_file:
                     await context.bot.send_video(
                         chat_id=chat_id,
@@ -372,7 +372,7 @@ def main() -> None:
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CallbackQueryHandler(handle_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_link))
-    [invalid URL]_polling(drop_pending_updates=True)
+    app.run_polling(drop_pending_updates=True)
 
 
 if __name__ == "__main__":
