@@ -40,11 +40,11 @@ URL_STORE: Dict[str, str] = {}
 MAX_URL_STORE = 500
 COOKIE_FILE_PATH: Optional[str] = None
 
+# Try yt-dlp's native default client (with Deno + EJS) first, then safe fallbacks
 CLIENT_PROFILES = [
-    ["android_vr", "web"],
-    ["ios", "tv_embedded"],
-    ["mweb", "android"],
-    ["web_embedded"],
+    None,
+    ["android_vr"],
+    ["web_safari"],
 ]
 
 
@@ -112,22 +112,16 @@ def save_url_token(url: str) -> str:
     return token
 
 
-def base_ydl_opts(player_clients: list[str]) -> dict:
+def base_ydl_opts(player_clients: Optional[list[str]]) -> dict:
+    # Do NOT override User-Agent so yt-dlp sends exact matching client headers
     opts = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
         "geo_bypass": True,
-        "nocheckcertificate": True,
-        "extractor_args": {"youtube": {"player_client": player_clients}},
-        "http_headers": {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            ),
-            "Accept-Language": "en-US,en;q=0.9",
-        },
     }
+    if player_clients:
+        opts["extractor_args"] = {"youtube": {"player_client": player_clients}}
     if COOKIE_FILE_PATH and os.path.exists(COOKIE_FILE_PATH):
         opts["cookiefile"] = COOKIE_FILE_PATH
     return opts
@@ -150,7 +144,7 @@ def fetch_video_info(url: str) -> dict:
 
 
 def download_media(url: str, mode: str, out_dir: str) -> tuple[Path, dict]:
-    outtmpl = os.path.join(out_dir, "%(title).70s.%(ext)s")
+    outtmpl = os.path.join(out_dir, "%(title).65s.%(ext)s")
     last_error = None
     for clients in CLIENT_PROFILES:
         opts = base_ydl_opts(clients)
@@ -168,7 +162,8 @@ def download_media(url: str, mode: str, out_dir: str) -> tuple[Path, dict]:
             height = int(mode)
             opts["format"] = (
                 f"bestvideo[height<={height}][ext=mp4]+bestaudio[ext=m4a]/"
-                f"best[height<={height}][ext=mp4]/best[height<={height}]/best"
+                f"bestvideo[height<={height}]+bestaudio/"
+                f"best[height<={height}]/best"
             )
             opts["merge_output_format"] = "mp4"
         try:
