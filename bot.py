@@ -40,11 +40,12 @@ URL_STORE: Dict[str, str] = {}
 MAX_URL_STORE = 500
 COOKIE_FILE_PATH: Optional[str] = None
 
-# Try yt-dlp's native default client (with Deno + EJS) first, then safe fallbacks
+# Resilient YouTube client profiles (compatible with cookies + Deno EJS)
 CLIENT_PROFILES = [
     None,
+    ["tv", "web"],
+    ["web_creator", "mweb"],
     ["android_vr"],
-    ["web_safari"],
 ]
 
 
@@ -113,12 +114,12 @@ def save_url_token(url: str) -> str:
 
 
 def base_ydl_opts(player_clients: Optional[list[str]]) -> dict:
-    # Do NOT override User-Agent so yt-dlp sends exact matching client headers
     opts = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
         "geo_bypass": True,
+        "remote_components": ["ejs:github"],
     }
     if player_clients:
         opts["extractor_args"] = {"youtube": {"player_client": player_clients}}
@@ -132,10 +133,12 @@ def fetch_video_info(url: str) -> dict:
     for clients in CLIENT_PROFILES:
         opts = base_ydl_opts(clients)
         opts["skip_download"] = True
+        opts["ignore_no_formats_error"] = True
+        opts["format"] = "bv*+ba/b"
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=False)
-                if info:
+                if info and info.get("title"):
                     return info
         except Exception as exc:
             last_error = exc
@@ -150,7 +153,7 @@ def download_media(url: str, mode: str, out_dir: str) -> tuple[Path, dict]:
         opts = base_ydl_opts(clients)
         opts["outtmpl"] = outtmpl
         if mode == "mp3":
-            opts["format"] = "bestaudio/best"
+            opts["format"] = "ba/b"
             opts["postprocessors"] = [
                 {
                     "key": "FFmpegExtractAudio",
@@ -161,9 +164,9 @@ def download_media(url: str, mode: str, out_dir: str) -> tuple[Path, dict]:
         else:
             height = int(mode)
             opts["format"] = (
-                f"bestvideo[height<={height}][ext=mp4]+bestaudio[ext=m4a]/"
-                f"bestvideo[height<={height}]+bestaudio/"
-                f"best[height<={height}]/best"
+                f"bv*[height<={height}][ext=mp4]+ba[ext=m4a]/"
+                f"bv*[height<={height}]+ba/"
+                f"b[height<={height}]/bv*+ba/b"
             )
             opts["merge_output_format"] = "mp4"
         try:
@@ -185,10 +188,9 @@ def format_friendly_error(exc: Exception) -> str:
         return (
             "❌ <b>YouTube বট-চেক (Cloud IP ব্লক)</b>\n\n"
             "YouTube এই ফ্রি ক্লাউড সার্ভারের IP থেকে সরাসরি রিকোয়েস্ট আটকে দিয়েছে।\n"
-            "💡 <b>সমাধান:</b> Render → <b>Environment</b>-এ একটি এক্সট্রা YouTube অ্যাকাউন্টের "
-            "Netscape cookies (<code>YT_COOKIES</code> বা <code>YT_COOKIES_B64</code>) যোগ করলেই ঠিক হয়ে যাবে।"
+            "💡 <b>সমাধান:</b> Render → <b>Environment</b>-এ নতুন <code>YT_COOKIES_B64</code> আপডেট করুন।"
         )
-    return f"❌ ভিডিওর তথ্য আনা যায়নি।\nকারণ: <code>{escape_html(msg[:220])}</code>"
+    return f"❌ ডাউনলোড/তথ্য আনতে সমস্যা হয়েছে।\nকারণ: <code>{escape_html(msg[:220])}</code>"
 
 
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
